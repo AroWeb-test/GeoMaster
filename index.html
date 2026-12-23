@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101827">
+<meta name="description" content="GeoMaster — тренажёр столиц стран на интерактивной карте.">
+<title>GeoMaster — тренажёр столиц</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#121d2e;--line:#25364d;--muted:#9aabc0;--accent:#6ee7b7;--red:#fb7185}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eef5ff;font:15px/1.45 system-ui,Segoe UI,Arial,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--line);background:#101827}
+.brand{font-size:20px;font-weight:800;letter-spacing:.3px}.brand span{color:var(--accent)}button,select{font:inherit;color:inherit;background:#1a2a40;border:1px solid #344a65;border-radius:10px;padding:10px 13px;cursor:pointer}button:hover{border-color:var(--accent)}button.primary{background:#087f65;border-color:#0a9b79;font-weight:700}button:disabled{opacity:.45;cursor:not-allowed}
+main{max-width:1500px;margin:auto;padding:16px;display:grid;grid-template-columns:300px 1fr;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+h1,h2,p{margin:0}h1{font-size:25px;margin-bottom:8px}h2{font-size:17px;margin-bottom:12px}.muted{color:var(--muted)}.side{display:flex;flex-direction:column;gap:12px}
+.field{display:grid;gap:6px;margin:12px 0}.field label{font-size:13px;color:var(--muted)}
+select{width:100%}.statrow{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)}
+#game{display:flex;flex-direction:column;gap:12px;min-width:0}.topline{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.prompt{font-size:clamp(23px,3vw,34px);font-weight:800;letter-spacing:.2px}.prompt small{display:block;font-size:12px;color:var(--muted);font-weight:500;letter-spacing:1px;text-transform:uppercase}
+#map{height:min(68vh,700px);min-height:420px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#dce7ed}
+#feedback{min-height:50px;border-radius:12px;padding:12px 14px;background:#17263a;border:1px solid var(--line)}
+#feedback.good{border-color:#168566;color:#a7f3d0}#feedback.bad{border-color:#a9445b;color:#fecdd3}
+.actions{display:flex;gap:8px;flex-wrap:wrap}.hint{font-size:12px;color:var(--muted);margin-top:8px}
+#results{display:none}.city-label{font-size:10px;font-weight:600;color:#17283a;text-shadow:0 1px 2px #fff,1px 0 2px #fff,-1px 0 2px #fff;white-space:nowrap;pointer-events:none}
+.city-dot{width:5px;height:5px;background:#22384e;border:1px solid white;border-radius:50%}
+.leaflet-tooltip.countrytip{background:#142238;color:#fff;border:1px solid #5b7898;border-radius:7px;box-shadow:none}
+.leaflet-control-attribution{font-size:9px!important}
+@media(max-width:850px){main{grid-template-columns:1fr;padding:10px}.side{display:grid;grid-template-columns:1fr 1fr}.side .panel:first-child{grid-column:1/-1}#map{height:58vh;min-height:360px}.prompt{font-size:25px}}
+@media(max-width:520px){header{padding:10px 12px}.brand{font-size:18px}main{gap:10px}.side{display:flex}.panel{padding:13px}#map{height:55vh;min-height:330px}.topline{align-items:flex-start}}
+</style>
+</head>
+<body>
+<header><div class="brand">🌍 Geo<span>Master</span></div><div class="muted" style="font-size:12px">Тренажёр географии · версия 0.5</div></header>
+<main>
+<aside class="side">
+ <section class="panel">
+  <h2>Настройки игры</h2>
+  <div class="field"><label for="region">Регион</label><select id="region"><option value="Asia">Азия — первая версия</option></select></div>
+  <div class="field"><label for="mode">Тип тренировки</label><select id="mode"><option value="all">Все страны Азии</option><option value="mistakes">Только ошибки (после раунда)</option></select></div>
+  <button id="hardToggle" type="button" aria-pressed="false" style="width:100%;margin-bottom:9px">Хард-мод: выключен</button>
+  <button class="primary" id="start" style="width:100%">Начать игру</button>
+  <p class="hint">Страны идут в случайном порядке. Каждая страна встречается один раз за раунд.</p>
+ </section>
+ <section class="panel">
+  <h2>Текущий результат</h2>
+  <div class="statrow"><span class="muted">Найдено</span><b id="score">0 / 0</b></div>
+  <div class="statrow"><span class="muted">Вопрос</span><b id="progress">—</b></div>
+  <div class="statrow"><span class="muted">Ошибки</span><b id="errors">0</b></div>
+  <div class="statrow"><span class="muted">Серия</span><b id="streak">0</b></div>
+ </section>
+ <section class="panel">
+  <h2>Управление картой</h2>
+  <p class="muted" style="font-size:13px">Колёсико / щипок — масштаб. Перетаскивание — перемещение. Нажми на точку города, чтобы выбрать столицу.</p>
+  <div class="hint">Названия городов появляются при приближении. Наведи на страну, чтобы увидеть её название.</div>
+ </section>
+</aside>
+<section id="game">
+ <div class="panel topline">
+  <div class="prompt"><small>Найди столицу страны</small><span id="country">Нажми «Начать игру»</span></div>
+  <button id="quit">Выйти из режима</button>
+ </div>
+ <div id="feedback">Выбери регион и начни тренировку. Карта и подписи формируются из открытых географических данных.</div>
+ <div id="map"></div>
+ <section class="panel" id="results">
+  <h2>Раунд завершён!</h2><p id="resultText"></p><div class="actions" style="margin-top:12px"><button class="primary" id="again">Пройти ещё раз</button><button id="review">Повторить ошибки</button></div>
+ </section>
+</section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const capitalData=[
+["Afghanistan","Афганистан","Кабул",34.5253,69.1783,"Asia"],["Armenia","Армения","Ереван",40.1792,44.4991,"Asia"],["Azerbaijan","Азербайджан","Баку",40.4093,49.8671,"Asia"],["Bahrain","Бахрейн","Манама",26.2235,50.5876,"Asia"],["Bangladesh","Бангладеш","Дакка",23.8103,90.4125,"Asia"],["Bhutan","Бутан","Тхимпху",27.4728,89.6390,"Asia"],["Brunei","Бруней","Бандар-Сери-Бегаван",4.9031,114.9398,"Asia"],["Cambodia","Камбоджа","Пномпень",11.5564,104.9282,"Asia"],["China","Китай","Пекин",39.9042,116.4074,"Asia"],["Cyprus","Кипр","Никосия",35.1856,33.3823,"Asia"],["Georgia","Грузия","Тбилиси",41.7151,44.8271,"Asia"],["India","Индия","Нью-Дели",28.6139,77.2090,"Asia"],["Indonesia","Индонезия","Джакарта",-6.2088,106.8456,"Asia"],["Iran","Иран","Тегеран",35.6892,51.3890,"Asia"],["Iraq","Ирак","Багдад",33.3152,44.3661,"Asia"],["Israel","Израиль","Иерусалим",31.7683,35.2137,"Asia"],["Japan","Япония","Токио",35.6762,139.6503,"Asia"],["Jordan","Иордания","Амман",31.9539,35.9106,"Asia"],["Kazakhstan","Казахстан","Астана",51.1694,71.4491,"Asia"],["Kuwait","Кувейт","Эль-Кувейт",29.3759,47.9774,"Asia"],["Kyrgyzstan","Кыргызстан","Бишкек",42.8746,74.5698,"Asia"],["Laos","Лаос","Вьентьян",17.9757,102.6331,"Asia"],["Lebanon","Ливан","Бейрут",33.8938,35.5018,"Asia"],["Malaysia","Малайзия","Куала-Лумпур",3.1390,101.6869,"Asia"],["Maldives","Мальдивы","Мале",4.1755,73.5093,"Asia"],["Mongolia","Монголия","Улан-Батор",47.9184,106.9177,"Asia"],["Myanmar","Мьянма","Нейпьидо",19.7633,96.0785,"Asia"],["Nepal","Непал","Катманду",27.7172,85.3240,"Asia"],["North Korea","КНДР","Пхеньян",39.0392,125.7625,"Asia"],["Oman","Оман","Маскат",23.5880,58.3829,"Asia"],["Pakistan","Пакистан","Исламабад",33.6844,73.0479,"Asia"],["Palestine","Палестина","Восточный Иерусалим",31.7833,35.2333,"Asia"],["Philippines","Филиппины","Манила",14.5995,120.9842,"Asia"],["Qatar","Катар","Доха",25.2854,51.5310,"Asia"],["Saudi Arabia","Саудовская Аравия","Эр-Рияд",24.7136,46.6753,"Asia"],["Singapore","Сингапур","Сингапур",1.3521,103.8198,"Asia"],["South Korea","Республика Корея","Сеул",37.5665,126.9780,"Asia"],["Sri Lanka","Шри-Ланка","Шри-Джаяварденепура-Котте",6.8941,79.9025,"Asia"],["Syria","Сирия","Дамаск",33.5138,36.2765,"Asia"],["Taiwan","Тайвань","Тайбэй",25.0330,121.5654,"Asia"],["Tajikistan","Таджикистан","Душанбе",38.5598,68.7870,"Asia"],["Thailand","Таиланд","Бангкок",13.7563,100.5018,"Asia"],["Timor-Leste","Восточный Тимор","Дили",-8.5569,125.5603,"Asia"],["Turkey","Турция","Анкара",39.9334,32.8597,"Asia"],["Turkmenistan","Туркменистан","Ашхабад",37.9601,58.3261,"Asia"],["United Arab Emirates","ОАЭ","Абу-Даби",24.4539,54.3773,"Asia"],["Uzbekistan","Узбекистан","Ташкент",41.2995,69.2401,"Asia"],["Vietnam","Вьетнам","Ханой",21.0278,105.8342,"Asia"],["Yemen","Йемен","Сана",15.3694,44.1910,"Asia"]
+];
+const countryNamesRu={"Afghanistan":"Афганистан","Armenia":"Армения","Azerbaijan":"Азербайджан","Bahrain":"Бахрейн","Bangladesh":"Бангладеш","Bhutan":"Бутан","Brunei":"Бруней","Cambodia":"Камбоджа","China":"Китай","Cyprus":"Кипр","Georgia":"Грузия","India":"Индия","Indonesia":"Индонезия","Iran":"Иран","Iraq":"Ирак","Israel":"Израиль","Japan":"Япония","Jordan":"Иордания","Kazakhstan":"Казахстан","Kuwait":"Кувейт","Kyrgyzstan":"Кыргызстан","Laos":"Лаос","Lebanon":"Ливан","Malaysia":"Малайзия","Maldives":"Мальдивы","Mongolia":"Монголия","Myanmar":"Мьянма","Nepal":"Непал","North Korea":"КНДР","Oman":"Оман","Pakistan":"Пакистан","Palestine":"Палестина","Philippines":"Филиппины","Qatar":"Катар","Saudi Arabia":"Саудовская Аравия","Singapore":"Сингапур","South Korea":"Республика Корея","Sri Lanka":"Шри-Ланка","Syria":"Сирия","Taiwan":"Тайвань","Tajikistan":"Таджикистан","Thailand":"Таиланд","Timor-Leste":"Восточный Тимор","Turkey":"Турция","Turkmenistan":"Туркменистан","United Arab Emirates":"ОАЭ","Uzbekistan":"Узбекистан","Vietnam":"Вьетнам","Yemen":"Йемен"};
+const cityNamesRu={"Tokyo":"Токио","Osaka":"Осака","Kyoto":"Киото","Yokohama":"Йокогама","Beijing":"Пекин","Shanghai":"Шанхай","Guangzhou":"Гуанчжоу","Shenzhen":"Шэньчжэнь","Chengdu":"Чэнду","Wuhan":"Ухань","Chongqing":"Чунцин","Hong Kong":"Гонконг","Taipei":"Тайбэй","Seoul":"Сеул","Busan":"Пусан","Pyongyang":"Пхеньян","New Delhi":"Нью-Дели","Delhi":"Дели","Mumbai":"Мумбаи","Bombay":"Мумбаи","Kolkata":"Калькутта","Calcutta":"Калькутта","Chennai":"Ченнаи","Bangalore":"Бангалор","Bengaluru":"Бенгалуру","Hyderabad":"Хайдарабад","Karachi":"Карачи","Lahore":"Лахор","Islamabad":"Исламабад","Dhaka":"Дакка","Kathmandu":"Катманду","Thimphu":"Тхимпху","Colombo":"Коломбо","Bangkok":"Бангкок","Chiang Mai":"Чиангмай","Hanoi":"Ханой","Ho Chi Minh City":"Хошимин","Saigon":"Сайгон","Phnom Penh":"Пномпень","Vientiane":"Вьентьян","Yangon":"Янгон","Naypyidaw":"Нейпьидо","Mandalay":"Мандалай","Kuala Lumpur":"Куала-Лумпур","Singapore":"Сингапур","Jakarta":"Джакарта","Surabaya":"Сурабая","Manila":"Манила","Ulaanbaatar":"Улан-Батор","Astana":"Астана","Almaty":"Алматы","Tashkent":"Ташкент","Samarkand":"Самарканд","Bishkek":"Бишкек","Dushanbe":"Душанбе","Ashgabat":"Ашхабад","Baku":"Баку","Tbilisi":"Тбилиси","Yerevan":"Ереван","Tehran":"Тегеран","Baghdad":"Багдад","Kabul":"Кабул","Damascus":"Дамаск","Aleppo":"Алеппо","Beirut":"Бейрут","Amman":"Амман","Jerusalem":"Иерусалим","Tel Aviv":"Тель-Авив","Riyadh":"Эр-Рияд","Jeddah":"Джидда","Mecca":"Мекка","Medina":"Медина","Doha":"Доха","Kuwait City":"Эль-Кувейт","Muscat":"Маскат","Abu Dhabi":"Абу-Даби","Dubai":"Дубай","Manama":"Манама","Sana'a":"Сана","Sanaa":"Сана","Aden":"Аден","Istanbul":"Стамбул","Ankara":"Анкара","Izmir":"Измир","Bursa":"Бурса","Nicosia":"Никосия","Male":"Мале","Bandar Seri Begawan":"Бандар-Сери-Бегаван","Dili":"Дили"};
+// В версии 0.1 полностью подготовлен набор стран Азии; остальные регионы добавим в следующих версиях.
+const map=L.map('map',{worldCopyJump:true}).setView([30,90],3);
+// Подложка без встроенных подписей: все названия рисует сам GeoMaster.
+map.getContainer().style.background = '#eaf1f5';
+let countriesLayer=null, cityLayer=L.layerGroup().addTo(map), capitalLayer=L.layerGroup().addTo(map);
+let cities=[],queue=[],current=null,answered=0,correct=0,errors=0,streak=0,mistakes=[],locked=false,afterRoundMistakes=false,hardMode=false;
+const regionCenters={Asia:[[30,95],3],Europe:[[52,15],4],Africa:[[0,20],3], "North America":[[40,-100],3],"South America":[[-15,-60],3],Oceania:[[-22,140],3],World:[[20,10],2]};
+function feedback(msg,type=''){ $('feedback').className=type; $('feedback').textContent=msg; }
+async function fetchCached(url){
+ const cacheName='geomaster-data-v1';
+ try{
+  const response=await fetch(url);
+  if(!response.ok)throw new Error('HTTP '+response.status);
+  if('caches' in window){const cache=await caches.open(cacheName);await cache.put(url,response.clone());}
+  return response;
+ }catch(error){
+  if('caches' in window){const cache=await caches.open(cacheName);const saved=await cache.match(url);if(saved)return saved;}
+  throw error;
+ }
+}
+async function loadCountries(){
+ if(countriesLayer)return;
+ feedback('Загружаем границы стран…');
+ const url='https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson';
+ const data=await (await fetchCached(url)).json();
+ countriesLayer=L.geoJSON(data,{style:{color:'#71899a',weight:1.15,fillColor:'#d8e3e8',fillOpacity:.82},onEachFeature:(f,l)=>{
+  const name=f.properties.ADMIN||f.properties.name||f.properties.NAME;
+  l._gmCountryName=countryNamesRu[name]||name||'';
+  if(l._gmCountryName&&!hardMode)l.bindTooltip(l._gmCountryName,{sticky:true,className:'countrytip'});
+  l.on('mouseover',()=>l.setStyle({fillColor:'#7dd3fc',fillOpacity:.38,weight:2}));
+  l.on('mouseout',()=>countriesLayer.resetStyle(l));
+ }}).addTo(map);
+}
+async function loadCities(){
+ if(cities.length)return;
+ feedback('Загружаем города… это может занять несколько секунд.');
+ const url='https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_populated_places.geojson';
+ const data=await (await fetchCached(url)).json();
+ cities=data.features.map(f=>{const name=f.properties.NAME||f.properties.NAMEASCII||'';return {name,ruName:cityNamesRu[name]||name,lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0],major:!!f.properties.SCALERANK && f.properties.SCALERANK<=5}}).filter(c=>c.name && c.lat>-12 && c.lat<62 && c.lng>25 && c.lng<155);
+ // Добавляем столицы из игрового набора, чтобы они всегда присутствовали среди подписей.
+ capitalData.forEach(c=>{if(c[5]==='Asia'&&!cities.some(x=>Math.abs(x.lat-c[3])<0.08&&Math.abs(x.lng-c[4])<0.08))cities.push({name:c[2],ruName:c[2],lat:c[3],lng:c[4],capital:true,major:true});else if(c[5]==='Asia'){const found=cities.find(x=>Math.abs(x.lat-c[3])<0.08&&Math.abs(x.lng-c[4])<0.08);if(found){found.capital=true;found.major=true;found.ruName=c[2];}}});
+}
+// Один canvas вместо тысяч HTML-маркеров: так карта не создаёт тысячи DOM-элементов.
+const labelsCanvas=L.canvas();
+const CityLabels=L.Layer.extend({
+ onAdd:function(map){
+  this._map=map;this._canvas=L.DomUtil.create('canvas','leaflet-zoom-animated');
+  this._canvas.style.position='absolute';this._canvas.style.pointerEvents='none';
+  map.getPanes().overlayPane.appendChild(this._canvas);
+  map.on('move zoom resize',this._reset,this);this._reset();
+ },
+ onRemove:function(map){map.off('move zoom resize',this._reset,this);L.DomUtil.remove(this._canvas);},
+ _reset:function(){
+  const map=this._map,size=map.getSize(),dpr=window.devicePixelRatio||1;
+  this._canvas.width=size.x*dpr;this._canvas.height=size.y*dpr;
+  this._canvas.style.width=size.x+'px';this._canvas.style.height=size.y+'px';
+  L.DomUtil.setPosition(this._canvas,map.containerPointToLayerPoint([0,0]));
+  const ctx=this._canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,size.x,size.y);
+  const zoom=map.getZoom(),bounds=map.getBounds();
+  if(zoom<4)return; // На обзорном масштабе подписи не нужны.
+  ctx.textBaseline='middle';
+  const occupied=[];
+  const visible=cities.filter(c=>bounds.contains([c.lat,c.lng]));
+  // Столицы и крупные города рисуются раньше обычных населённых пунктов.
+  visible.sort((a,b)=>((!hardMode&&b.capital?3:b.major?2:0)-(!hardMode&&a.capital?3:a.major?2:0)));
+  for(const c of visible){
+   if(zoom<5 && !c.capital && !c.major)continue;
+   if(zoom<6 && !c.capital && !c.major)continue;
+   if(zoom<7 && !c.capital && !c.major)continue;
+   const pt=map.latLngToContainerPoint([c.lat,c.lng]);
+   const font=(!hardMode&&c.capital)?'bold 12px system-ui, sans-serif':zoom>=7?'11px system-ui, sans-serif':'10px system-ui, sans-serif';
+   ctx.font=font;
+   const label=c.ruName||c.name, w=ctx.measureText(label).width+10;
+   const rect={x:pt.x+4,y:pt.y-7,w,h:14};
+   if(occupied.some(r=>!(rect.x>r.x+r.w+3||rect.x+rect.w+3<r.x||rect.y>r.y+r.h+2||rect.y+rect.h+2<r.y)))continue;
+   occupied.push(rect);
+   ctx.fillStyle=(!hardMode&&c.capital)?'#9b1c31':'#68798a';
+   ctx.strokeStyle='rgba(255,255,255,.96)';ctx.lineWidth=3;
+   ctx.strokeText(label,pt.x+5,pt.y);ctx.fillText(label,pt.x+5,pt.y);
+   ctx.beginPath();ctx.arc(pt.x,pt.y,(!hardMode&&c.capital)?3:2,0,Math.PI*2);ctx.fill();
+  }
+ }
+});
+const cityLabels=new CityLabels();
+function showCities(){cityLabels.addTo(map);}
+function shuffle(a){for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function getPool(){const reg=$('region').value;return capitalData.filter(c=>c[5]===reg)}
+function startGame(onlyMistakes=false){
+ const useMistakes=onlyMistakes||$('mode').value==='mistakes';const pool=useMistakes?mistakes.slice():getPool();
+ if(!pool.length){feedback('Пока нет ошибок для повторения. Сначала пройди обычный раунд.');return}
+ queue=shuffle(pool.slice());answered=0;correct=0;errors=0;streak=0;mistakes=[];locked=false;afterRoundMistakes=onlyMistakes;
+ $('results').style.display='none';$('score').textContent=`0 / ${queue.length}`;$('progress').textContent=`0 / ${queue.length}`;$('errors').textContent='0';$('streak').textContent='0';
+ map.setView(...regionCenters[$('region').value]);nextQuestion();
+}
+function nextQuestion(){
+ if(!queue.length){finish();return}
+ current=queue.pop();locked=false;
+ $('country').textContent=current[1];
+ $('score').textContent=`${correct} / ${answered}`;$('progress').textContent=`${answered+1} / ${answered+queue.length+1}`;
+ feedback('Найди столицу на карте. Нажми на её точку или рядом с названием города.');
+ capitalLayer.clearLayers();
+}
+function cityClick(e){
+ if(!current||locked)return;
+ const ll=e.latlng;
+ const d=map.distance(ll,[current[3],current[4]]);
+ // Проверяем близость к координатам столицы; небольшой допуск, чтобы можно было нажать на сам город.
+ if(d<18000){correct++;answered++;streak++;feedback('Верно! Столица — '+current[2]+'.','good');}
+ else {answered++;errors++;streak=0;mistakes.push(current);feedback('Пока неверно. Страна: '+current[1]+'. Её столица — '+current[2]+'. На карте отмечено её расположение. Через 3 секунды будет следующий вопрос.','bad');}
+ const answerMarker=L.circleMarker([current[3],current[4]],{radius:10,color:d<18000?'#0f766e':'#be123c',weight:3,fillColor:d<18000?'#34d399':'#fb7185',fillOpacity:.95});
+ answerMarker.bindTooltip(current[2],{permanent:true,direction:'top'});capitalLayer.addLayer(answerMarker);
+ $('score').textContent=`${correct} / ${answered}`;$('errors').textContent=errors;$('streak').textContent=streak;
+ locked=true;
+ if(d<18000){setTimeout(nextQuestion,650)}else{setTimeout(nextQuestion,3000)}
+}
+map.on('click',cityClick);
+function finish(){
+ current=null;locked=true;$('country').textContent='Раунд завершён';
+ feedback('Отличная работа! Раунд закончен.','good');
+ $('resultText').textContent=`Ты нашёл ${correct} столиц из ${answered}. Ошибок: ${errors}. Точность: ${answered?Math.round(correct/answered*100):0}%.`;
+ $('results').style.display='block';capitalLayer.clearLayers();
+}
+function setHardMode(enabled){
+ hardMode=enabled;
+ const btn=$('hardToggle');
+ btn.textContent=hardMode?'Хард-мод: включён':'Хард-мод: выключен';
+ btn.setAttribute('aria-pressed',String(hardMode));
+ btn.style.borderColor=hardMode?'#f59e0b':'#344a65';
+ btn.style.background=hardMode?'#493516':'#1a2a40';
+ if(countriesLayer){
+  countriesLayer.eachLayer(l=>{
+   if(hardMode)l.unbindTooltip();
+   else if(l._gmCountryName)l.bindTooltip(l._gmCountryName,{sticky:true,className:'countrytip'});
+  });
+ }
+ if(cityLabels._map)cityLabels._reset();
+}
+$('hardToggle').onclick=()=>setHardMode(!hardMode);
+$('start').onclick=async()=>{try{await loadCountries();await loadCities();showCities();startGame(false)}catch(e){feedback('Не удалось загрузить карту или города. Проверь подключение к интернету и обнови страницу. Подробности: '+e.message,'bad')}};
+$('quit').onclick=()=>{queue=[];current=null;locked=true;$('country').textContent='Режим остановлен';capitalLayer.clearLayers();feedback('Тренировка остановлена. Можешь начать новый раунд.');};
+$('again').onclick=()=>startGame(false);
+$('review').onclick=()=>{if(!mistakes.length){feedback('Ошибок нет — повторять нечего!','good');return}startGame(true)};
+$('region').onchange=()=>{map.setView(...regionCenters[$('region').value]);};
+setTimeout(()=>map.invalidateSize(),300);
+</script>
+<script>
+// GeoMaster PWA: сохраняем оболочку и загруженные ресурсы для следующего запуска без сети.
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+ window.addEventListener('load', () => {
+  navigator.serviceWorker.register('./service-worker.js').catch(err => console.warn('PWA не активирована:', err));
+  // Предварительно загружаем границы и города, чтобы сохранить их для офлайн-режима.
+  setTimeout(async () => {
+   try { await loadCountries(); await loadCities(); feedback('Карта и города загружены. GeoMaster подготовлен к работе офлайн после обновления страницы.', 'good'); }
+   catch (err) { feedback('Не удалось заранее сохранить карту. Запусти игру при подключённом интернете.', 'bad'); }
+  }, 700);
+ });
+}
+</script>
+</body></html>

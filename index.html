@@ -26,8 +26,9 @@ select{width:100%}.statrow{display:flex;justify-content:space-between;padding:8p
 .city-dot{width:5px;height:5px;background:#22384e;border:1px solid white;border-radius:50%}
 .leaflet-tooltip.countrytip{background:#142238;color:#fff;border:1px solid #5b7898;border-radius:7px;box-shadow:none}
 .leaflet-control-attribution{font-size:9px!important}
-@media(max-width:850px){main{grid-template-columns:1fr;padding:10px}.side{display:grid;grid-template-columns:1fr 1fr}.side .panel:first-child{grid-column:1/-1}#map{height:58vh;min-height:360px}.prompt{font-size:25px}}
-@media(max-width:520px){header{padding:10px 12px}.brand{font-size:18px}main{gap:10px}.side{display:flex}.panel{padding:13px}#map{height:55vh;min-height:330px}.topline{align-items:flex-start}}
+@media(max-width:850px){main{grid-template-columns:1fr;padding:10px}.side{display:grid;grid-template-columns:1fr 1fr}.side .panel:first-child{grid-column:1/-1}#map{height:64vh;min-height:420px}.prompt{font-size:25px}}
+@media(max-width:650px){header{padding:9px 12px}.brand{font-size:18px}header .muted{font-size:10px!important}main{display:flex;flex-direction:column;padding:8px;gap:10px}.side{order:2;display:flex;flex-direction:column}.side .panel:first-child{order:0}#game{order:1;display:flex;flex-direction:column}.panel{padding:12px}#map{width:100%;height:72vh;height:72svh;min-height:460px;max-height:760px}.topline{align-items:flex-start}.prompt{font-size:23px}#quit{padding:8px 10px;font-size:13px}}
+@media(max-width:380px){#map{min-height:420px;height:68svh}.prompt{font-size:20px}.panel{padding:10px}}
 </style>
 </head>
 <body>
@@ -84,16 +85,9 @@ let cities=[],queue=[],current=null,answered=0,correct=0,errors=0,streak=0,mista
 const regionCenters={Asia:[[30,95],3],Europe:[[52,15],4],Africa:[[0,20],3], "North America":[[40,-100],3],"South America":[[-15,-60],3],Oceania:[[-22,140],3],World:[[20,10],2]};
 function feedback(msg,type=''){ $('feedback').className=type; $('feedback').textContent=msg; }
 async function fetchCached(url){
- const cacheName='geomaster-data-v1';
- try{
-  const response=await fetch(url);
-  if(!response.ok)throw new Error('HTTP '+response.status);
-  if('caches' in window){const cache=await caches.open(cacheName);await cache.put(url,response.clone());}
-  return response;
- }catch(error){
-  if('caches' in window){const cache=await caches.open(cacheName);const saved=await cache.match(url);if(saved)return saved;}
-  throw error;
- }
+ const response=await fetch(url);
+ if(!response.ok)throw new Error('HTTP '+response.status);
+ return response;
 }
 async function loadCountries(){
  if(countriesLayer)return;
@@ -106,6 +100,14 @@ async function loadCountries(){
   if(l._gmCountryName&&!hardMode)l.bindTooltip(l._gmCountryName,{sticky:true,className:'countrytip'});
   l.on('mouseover',()=>l.setStyle({fillColor:'#7dd3fc',fillOpacity:.38,weight:2}));
   l.on('mouseout',()=>countriesLayer.resetStyle(l));
+  // На телефонах нет наведения мышью: тап по стране показывает её название.
+  l.on('click',(e)=>{
+   if(!hardMode && l._gmCountryName){
+    if(e.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+    if(!l.getTooltip()) l.bindTooltip(l._gmCountryName,{sticky:true,className:'countrytip'});
+    l.openTooltip(e.latlng);
+   }
+  });
  }}).addTo(map);
 }
 async function loadCities(){
@@ -220,17 +222,5 @@ $('review').onclick=()=>{if(!mistakes.length){feedback('Ошибок нет — 
 $('region').onchange=()=>{map.setView(...regionCenters[$('region').value]);};
 setTimeout(()=>map.invalidateSize(),300);
 </script>
-<script>
-// GeoMaster PWA: сохраняем оболочку и загруженные ресурсы для следующего запуска без сети.
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
- window.addEventListener('load', () => {
-  navigator.serviceWorker.register('./service-worker.js').catch(err => console.warn('PWA не активирована:', err));
-  // Предварительно загружаем границы и города, чтобы сохранить их для офлайн-режима.
-  setTimeout(async () => {
-   try { await loadCountries(); await loadCities(); feedback('Карта и города загружены. GeoMaster подготовлен к работе офлайн после обновления страницы.', 'good'); }
-   catch (err) { feedback('Не удалось заранее сохранить карту. Запусти игру при подключённом интернете.', 'bad'); }
-  }, 700);
- });
-}
-</script>
+
 </body></html>
